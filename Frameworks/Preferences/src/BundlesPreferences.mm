@@ -1,14 +1,19 @@
 #import "BundlesPreferences.h"
+#import <BundleEditor/BundleEditor.h>
 #import <BundlesManager/BundlesManager.h>
 #import <OakFoundation/OakFoundation.h>
 #import <OakAppKit/OakUIConstructionFunctions.h>
 #import <OakAppKit/OakScopeBarView.h>
+#import <ns/ns.h>
 
 static NSUserInterfaceItemIdentifier const kTableColumnIdentifierInstalled   = @"Installed";
 static NSUserInterfaceItemIdentifier const kTableColumnIdentifierBundleName  = @"BundleName";
 static NSUserInterfaceItemIdentifier const kTableColumnIdentifierWebLink     = @"WebLink";
 static NSUserInterfaceItemIdentifier const kTableColumnIdentifierUpdated     = @"Updated";
 static NSUserInterfaceItemIdentifier const kTableColumnIdentifierDescription = @"Description";
+static NSString* const kSelectedBundleIdentifierDefaultsKey = @"BundlesPreferencesSelectedBundleIdentifier";
+static NSString* const kSelectedBundleCategoryDefaultsKey   = @"BundlesPreferencesSelectedCategory";
+static NSNotificationName const kBundleInstallationDidChangeNotification = @"BundleInstallationDidChangeNotification";
 
 @interface BundleInstallHelper : NSObject
 @property (nonatomic) NSMutableSet* bundlesBeingInstalled;
@@ -90,6 +95,9 @@ static NSUserInterfaceItemIdentifier const kTableColumnIdentifierDescription = @
 		[self willChangeValueForKey:@"bundlesBeingInstalled"];
 		[_bundlesBeingInstalled removeObject:bundle];
 		[self didChangeValueForKey:@"bundlesBeingInstalled"];
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[NSNotificationCenter.defaultCenter postNotificationName:kBundleInstallationDidChangeNotification object:bundle];
+		});
 	}];
 }
 
@@ -97,6 +105,7 @@ static NSUserInterfaceItemIdentifier const kTableColumnIdentifierDescription = @
 {
 	[BundlesManager.sharedInstance uninstallBundle:bundle];
 	self.bundleInstallActivityText = [NSString stringWithFormat:@"Uninstalled ‘%@’ bundle.", bundle.name];
+	[NSNotificationCenter.defaultCenter postNotificationName:kBundleInstallationDidChangeNotification object:bundle];
 }
 @end
 
@@ -136,6 +145,10 @@ static NSUserInterfaceItemIdentifier const kTableColumnIdentifierDescription = @
 	OakScopeBarViewController* _scopeBar;
 	NSSearchField*             _searchField;
 	NSTableView*               _bundlesTableView;
+	NSTextField*               _bundleNameField;
+	NSTextField*               _bundleDescriptionField;
+	NSButton*                  _bundleEditButton;
+	NSButton*                  _bundleInstallButton;
 }
 @property (nonatomic) NSUInteger selectedIndex;
 @end
@@ -156,8 +169,19 @@ static NSUserInterfaceItemIdentifier const kTableColumnIdentifierDescription = @
 		_scopeBar = [[OakScopeBarViewController alloc] init];
 		_scopeBar.allowsEmptySelection = YES;
 		_scopeBar.controlSize = NSControlSizeSmall;
+		[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(bundleInstallationDidChange:) name:kBundleInstallationDidChangeNotification object:nil];
 	}
 	return self;
+}
+
+- (void)dealloc
+{
+	[NSNotificationCenter.defaultCenter removeObserver:self];
+}
+
+- (void)bundleInstallationDidChange:(NSNotification*)notification
+{
+	[self updateBundleInspector];
 }
 
 - (NSTableColumn*)columnWithIdentifier:(NSUserInterfaceItemIdentifier)identifier title:(NSString*)title editable:(BOOL)editable width:(CGFloat)width resizingMask:(NSTableColumnResizingOptions)resizingMask
@@ -187,6 +211,10 @@ static NSUserInterfaceItemIdentifier const kTableColumnIdentifierDescription = @
 			[categories addObject:category];
 	}
 	_scopeBar.labels = [[categories allObjects] sortedArrayUsingSelector:@selector(localizedCompare:)];
+	NSString* savedCategory = [NSUserDefaults.standardUserDefaults stringForKey:kSelectedBundleCategoryDefaultsKey];
+	NSUInteger savedCategoryIndex = [_scopeBar.labels indexOfObject:savedCategory];
+	if(savedCategoryIndex != NSNotFound)
+		self.selectedIndex = savedCategoryIndex;
 
 	_searchField = [[NSSearchField alloc] initWithFrame:NSZeroRect];
 	_searchField.controlSize = NSControlSizeSmall;
@@ -239,6 +267,9 @@ static NSUserInterfaceItemIdentifier const kTableColumnIdentifierDescription = @
 	_bundlesTableView.allowsColumnReordering  = NO;
 	_bundlesTableView.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
 	_bundlesTableView.delegate                = self;
+	_bundlesTableView.backgroundColor         = NSColor.controlBackgroundColor;
+	_bundlesTableView.usesAlternatingRowBackgroundColors = YES;
+	_bundlesTableView.selectionHighlightStyle = NSTableViewSelectionHighlightStyleRegular;
 
 	for(NSTableColumn* tableColumn in @[ installedTableColumn, bundleTableColumn, linkTableColumn, updatedTableColumn, descriptionTableColumn ])
 		[_bundlesTableView addTableColumn:tableColumn];
@@ -249,9 +280,43 @@ static NSUserInterfaceItemIdentifier const kTableColumnIdentifierDescription = @
 	scrollView.hasHorizontalScroller = NO;
 	scrollView.autohidesScrollers    = YES;
 	scrollView.borderType            = NSBezelBorder;
+	scrollView.drawsBackground       = YES;
+	scrollView.backgroundColor       = NSColor.controlBackgroundColor;
 	scrollView.documentView          = _bundlesTableView;
 
 	NSButton* updateBundlesCheckbox = [NSButton checkboxWithTitle:@"Check for and install updates automatically" target:nil action:nil];
+	NSButton* installLocalBundleButton = [NSButton buttonWithTitle:@"Install Bundle…" target:self action:@selector(installLocalBundle:)];
+
+	_bundleNameField = [NSTextField labelWithString:@"Select a bundle"];
+	_bundleNameField.font = [NSFont systemFontOfSize:15 weight:NSFontWeightSemibold];
+	_bundleDescriptionField = [NSTextField wrappingLabelWithString:@"Choose a bundle to see its description and installation status."];
+	_bundleDescriptionField.textColor = NSColor.secondaryLabelColor;
+	_bundleDescriptionField.maximumNumberOfLines = 3;
+	_bundleEditButton = [NSButton buttonWithTitle:@"Edit Bundle…" target:self action:@selector(editSelectedBundle:)];
+	_bundleEditButton.enabled = NO;
+	_bundleInstallButton = [NSButton buttonWithTitle:@"Install" target:self action:@selector(toggleSelectedBundleInstallation:)];
+	_bundleInstallButton.enabled = NO;
+
+	NSStackView* bundleDetails = [NSStackView stackViewWithViews:@[ _bundleNameField, _bundleDescriptionField ]];
+	bundleDetails.orientation = NSUserInterfaceLayoutOrientationVertical;
+	bundleDetails.alignment = NSLayoutAttributeLeading;
+	bundleDetails.spacing = 4;
+
+	NSVisualEffectView* inspector = [[NSVisualEffectView alloc] init];
+	inspector.material = NSVisualEffectMaterialAppearanceBased;
+	if(@available(macos 10.14, *))
+		inspector.material = NSVisualEffectMaterialContentBackground;
+	inspector.blendingMode = NSVisualEffectBlendingModeWithinWindow;
+	inspector.state = NSVisualEffectStateFollowsWindowActiveState;
+	inspector.wantsLayer = YES;
+	inspector.layer.cornerRadius = 10;
+	NSStackView* bundleActions = [NSStackView stackViewWithViews:@[ _bundleEditButton, _bundleInstallButton ]];
+	bundleActions.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+	bundleActions.spacing = 8;
+	NSDictionary* inspectorViews = @{ @"details": bundleDetails, @"actions": bundleActions };
+	OakAddAutoLayoutViewsToSuperview(inspectorViews.allValues, inspector);
+	[inspector addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-[details]-(>=12)-[actions]-|" options:NSLayoutFormatAlignAllCenterY metrics:nil views:inspectorViews]];
+	[inspector addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:|-[details]-|" options:0 metrics:nil views:inspectorViews]];
 
 	NSTextField* statusTextField = [NSTextField labelWithString:@""];
 	statusTextField.textColor = NSColor.secondaryLabelColor;
@@ -262,9 +327,7 @@ static NSUserInterfaceItemIdentifier const kTableColumnIdentifierDescription = @
 	progressIndicator.displayedWhenStopped = NO;
 	progressIndicator.style                = NSProgressIndicatorStyleSpinning;
 
-	NSVisualEffectView* footerView = [[NSVisualEffectView alloc] initWithFrame:NSZeroRect];
-	footerView.blendingMode = NSVisualEffectBlendingModeWithinWindow;
-	footerView.material     = NSVisualEffectMaterialTitlebar;
+	NSView* footerView = [[NSView alloc] initWithFrame:NSZeroRect];
 
 	NSDictionary* footerViews = @{
 		@"divider": OakCreateNSBoxSeparator(),
@@ -282,17 +345,20 @@ static NSUserInterfaceItemIdentifier const kTableColumnIdentifierDescription = @
 		@"search":        _searchField,
 		@"scrollView":    scrollView,
 		@"updateBundles": updateBundlesCheckbox,
+		@"installLocal":  installLocalBundleButton,
+		@"inspector":     inspector,
 		@"footer":        footerView,
 	};
 
-	NSView* view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 622, 454)];
+	NSView* view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 700, 560)];
 	OakAddAutoLayoutViewsToSuperview(views.allValues, view);
 
 	[view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-8-[scopeBar]-(>=8)-[search(>=50,<=100,==100@250)]-8-|"        options:NSLayoutFormatAlignAllCenterY metrics:nil views:views]];
 	[view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-[scrollView(>=50)]-|"                                         options:0 metrics:nil views:views]];
-	[view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-[updateBundles]-(>=8)-|"                                      options:0 metrics:nil views:views]];
+	[view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-[inspector]-|"                                               options:0 metrics:nil views:views]];
+	[view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-[updateBundles]-(>=8)-[installLocal]-|"                       options:NSLayoutFormatAlignAllCenterY metrics:nil views:views]];
 	[view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|[footer]|"                                                     options:NSLayoutFormatAlignAllCenterY metrics:nil views:views]];
-	[view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:|-8-[search]-8-[scrollView(>=50)]-[updateBundles]-20-[footer]|" options:0 metrics:nil views:views]];
+	[view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:|-8-[search]-8-[scrollView(>=120)]-8-[inspector]-8-[updateBundles]-20-[footer]|" options:0 metrics:nil views:views]];
 
 	// ============
 	// = Bindings =
@@ -315,6 +381,73 @@ static NSUserInterfaceItemIdentifier const kTableColumnIdentifierDescription = @
 	[statusTextField   bind:NSValueBinding   toObject:BundleInstallHelper.sharedInstance withKeyPath:@"activityText" options:nil];
 
 	self.view = view;
+	[self updateBundleInspector];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[self filterStringDidChange:nil];
+		NSString* savedIdentifier = [NSUserDefaults.standardUserDefaults stringForKey:kSelectedBundleIdentifierDefaultsKey];
+		NSUInteger index = [_arrayController.arrangedObjects indexOfObjectPassingTest:^BOOL(Bundle* bundle, NSUInteger idx, BOOL* stop) {
+			return [bundle.identifier.UUIDString isEqual:savedIdentifier];
+		}];
+		if(index != NSNotFound)
+		{
+			_arrayController.selectionIndex = index;
+			[_bundlesTableView scrollRowToVisible:index];
+		}
+	});
+}
+
+- (void)installLocalBundle:(id)sender
+{
+	NSOpenPanel* panel = NSOpenPanel.openPanel;
+	panel.message = @"Choose one or more TextMate bundles to install.";
+	panel.allowedFileTypes = @[ @"tmbundle", @"tmBundle" ];
+	panel.allowsMultipleSelection = YES;
+	panel.canChooseDirectories = YES;
+	[panel beginSheetModalForWindow:self.view.window completionHandler:^(NSModalResponse response) {
+		if(response == NSModalResponseOK)
+			[BundlesManager.sharedInstance installBundleItemsAtPaths:[panel.URLs valueForKey:@"path"]];
+	}];
+}
+
+- (void)toggleSelectedBundleInstallation:(id)sender
+{
+	Bundle* bundle = _arrayController.selectedObjects.firstObject;
+	if(!bundle)
+		return;
+	if(bundle.isInstalled)
+		[BundleInstallHelper.sharedInstance uninstallBundle:bundle];
+	else
+		[BundleInstallHelper.sharedInstance installBundle:bundle];
+	[self updateBundleInspector];
+}
+
+- (void)editSelectedBundle:(id)sender
+{
+	Bundle* bundle = _arrayController.selectedObjects.firstObject;
+	bundles::item_ptr item = bundle.identifier ? bundles::lookup(to_s(bundle.identifier)) : bundles::item_ptr();
+	if(item)
+		[BundleEditor.sharedInstance revealBundleItem:item];
+	else
+		NSBeep();
+}
+
+- (void)updateBundleInspector
+{
+	Bundle* bundle = _arrayController.selectedObjects.firstObject;
+	if(!bundle)
+	{
+		_bundleNameField.stringValue = @"Select a bundle";
+		_bundleDescriptionField.stringValue = @"Choose a bundle to see its description and installation status.";
+		_bundleEditButton.enabled = NO;
+		_bundleInstallButton.enabled = NO;
+		return;
+	}
+
+	_bundleNameField.stringValue = bundle.name ?: @"Untitled Bundle";
+	_bundleDescriptionField.stringValue = OakNotEmptyString(bundle.textSummary) ? bundle.textSummary : @"No description is available for this bundle.";
+	_bundleEditButton.enabled = bundle.isInstalled && bundles::lookup(to_s(bundle.identifier));
+	_bundleInstallButton.title = bundle.isInstalled ? @"Remove" : @"Install";
+	_bundleInstallButton.enabled = !BundleInstallHelper.sharedInstance.isBusy && (!bundle.isMandatory || !bundle.isInstalled);
 }
 
 - (void)viewWillAppear
@@ -334,7 +467,12 @@ static NSUserInterfaceItemIdentifier const kTableColumnIdentifierDescription = @
 	_selectedIndex = newSelectedIndex;
 	[_enabledCategories removeAllObjects];
 	if(_selectedIndex < _scopeBar.labels.count)
+	{
 		[_enabledCategories addObject:_scopeBar.labels[_selectedIndex]];
+		[NSUserDefaults.standardUserDefaults setObject:_scopeBar.labels[_selectedIndex] forKey:kSelectedBundleCategoryDefaultsKey];
+	}
+	else
+		[NSUserDefaults.standardUserDefaults removeObjectForKey:kSelectedBundleCategoryDefaultsKey];
 	[self filterStringDidChange:self];
 }
 
@@ -385,6 +523,14 @@ static NSUserInterfaceItemIdentifier const kTableColumnIdentifierDescription = @
 	for(NSTableColumn* tableColumn in [_bundlesTableView tableColumns])
 		[aTableView setIndicatorImage:nil inTableColumn:tableColumn];
 	[aTableView setIndicatorImage:[NSImage imageNamed:(descriptor.ascending ? @"NSAscendingSortIndicator" : @"NSDescendingSortIndicator")] inTableColumn:aTableColumn];
+}
+
+- (void)tableViewSelectionDidChange:(NSNotification*)notification
+{
+	Bundle* bundle = _arrayController.selectedObjects.firstObject;
+	if(bundle.identifier)
+		[NSUserDefaults.standardUserDefaults setObject:bundle.identifier.UUIDString forKey:kSelectedBundleIdentifierDefaultsKey];
+	[self updateBundleInspector];
 }
 
 - (void)tableView:(NSTableView*)aTableView willDisplayCell:(id)aCell forTableColumn:(NSTableColumn*)aTableColumn row:(NSInteger)rowIndex

@@ -1,9 +1,9 @@
 #import "Preferences.h"
 #import "FilesPreferences.h"
+#import "AppearancePreferences.h"
 #import "ProjectsPreferences.h"
 #import "BundlesPreferences.h"
 #import "VariablesPreferences.h"
-#import "SoftwareUpdatePreferences.h"
 #import "TerminalPreferences.h"
 #import "Keys.h"
 #import <OakAppKit/OakTransitionViewController.h>
@@ -23,7 +23,11 @@ static NSString* const kMASPreferencesSelectedViewKey = @"MASPreferences Selecte
 - (void)viewWillAppear
 {
 	NSString* viewIdentifier = [NSUserDefaults.standardUserDefaults stringForKey:kMASPreferencesSelectedViewKey];
-	self.selectedViewIdentifier = viewIdentifier ?: self.childViewControllers.firstObject.identifier;
+	if([viewIdentifier isEqual:@"Files"])
+		viewIdentifier = @"General";
+	if(![self viewControllerForIdentifier:viewIdentifier])
+		viewIdentifier = self.childViewControllers.firstObject.identifier;
+	self.selectedViewIdentifier = viewIdentifier;
 }
 
 - (void)setSelectedViewIdentifier:(NSString*)viewIdentifier
@@ -43,7 +47,7 @@ static NSString* const kMASPreferencesSelectedViewKey = @"MASPreferences Selecte
 	[NSUserDefaults.standardUserDefaults setObject:_selectedViewIdentifier forKey:kMASPreferencesSelectedViewKey];
 
 	NSViewController* newViewController = [self viewControllerForIdentifier:viewIdentifier];
-	self.title = newViewController.title ?: @"Preferences";
+	self.title = newViewController.title ?: @"Settings";
 
 	self.subview = newViewController.view;
 
@@ -94,17 +98,17 @@ static NSString* const kMASPreferencesSelectedViewKey = @"MASPreferences Selecte
 
 		NSArray<NSViewController <PreferencesPaneProtocol>*>* viewControllers = @[
 			[[FilesPreferences alloc] init],
-			[[ProjectsPreferences alloc] init],
+			[[AppearancePreferences alloc] init],
 			[[BundlesPreferences alloc] init],
+			[[ProjectsPreferences alloc] init],
 			[[VariablesPreferences alloc] init],
-			[[SoftwareUpdatePreferences alloc] init],
 			[[TerminalPreferences alloc] init]
 		];
 
 		for(NSViewController* viewController in viewControllers)
 			[contentViewController addChildViewController:viewController];
 
-		NSToolbar* toolbar = [[NSToolbar alloc] initWithIdentifier:@"Preferneces"];
+		NSToolbar* toolbar = [[NSToolbar alloc] initWithIdentifier:@"Preferences"];
 		toolbar.allowsUserCustomization = NO;
 		toolbar.delegate                = self;
 
@@ -117,10 +121,16 @@ static NSString* const kMASPreferencesSelectedViewKey = @"MASPreferences Selecte
 		window.delegate           = self;
 		window.hidesOnDeactivate  = NO;
 		window.toolbar            = toolbar;
+		window.titleVisibility = NSWindowTitleVisible;
+		window.titlebarAppearsTransparent = YES;
+		window.backgroundColor = NSColor.windowBackgroundColor;
+		window.opaque = YES;
 		if(@available(macos 11.0, *))
 		{
 			window.toolbarStyle = NSWindowToolbarStylePreference;
+			window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleAutomatic;
 		}
+
 	}
 	return self;
 }
@@ -134,9 +144,12 @@ static NSString* const kMASPreferencesSelectedViewKey = @"MASPreferences Selecte
 {
 	NSArray* identifiers = [self toolbarSelectableItemIdentifiers:self.window.toolbar];
 	NSUInteger index = [identifiers indexOfObject:_preferencesViewController.selectedViewIdentifier];
+	NSString* identifier;
 	if(index != NSNotFound)
-			_preferencesViewController.selectedViewIdentifier = identifiers[(index + identifiers.count + offset) % identifiers.count];
-	else	_preferencesViewController.selectedViewIdentifier = offset < 0 ? identifiers.lastObject : identifiers.firstObject;
+		identifier = identifiers[(index + identifiers.count + offset) % identifiers.count];
+	else
+		identifier = offset < 0 ? identifiers.lastObject : identifiers.firstObject;
+	_preferencesViewController.selectedViewIdentifier = identifier;
 }
 
 - (void)selectNextTab:(id)sender     { [self selectViewAtRelativeOffset:+1]; }
@@ -163,15 +176,66 @@ static NSString* const kMASPreferencesSelectedViewKey = @"MASPreferences Selecte
 
 - (void)takeSelectedViewControllerIdentifierFrom:(id)sender
 {
+	NSString* identifier = nil;
 	if([sender respondsToSelector:@selector(itemIdentifier)])
-		_preferencesViewController.selectedViewIdentifier = [sender itemIdentifier];
+		identifier = [sender itemIdentifier];
 	else if([sender respondsToSelector:@selector(representedObject)])
-		_preferencesViewController.selectedViewIdentifier = [sender representedObject];
+		identifier = [sender representedObject];
+	_preferencesViewController.selectedViewIdentifier = identifier;
+}
+
+- (NSColor*)settingsColorForIdentifier:(NSUserInterfaceItemIdentifier)identifier
+{
+	NSColor* terminalColor = NSColor.systemPurpleColor;
+	if(@available(macos 10.15, *))
+		terminalColor = NSColor.systemIndigoColor;
+	NSDictionary<NSString*, NSColor*>* colors = @{
+		@"Appearance": NSColor.systemPurpleColor,
+		@"Bundles":    NSColor.systemOrangeColor,
+		@"General":    NSColor.systemBlueColor,
+		@"Projects":   NSColor.systemTealColor,
+		@"Variables":  NSColor.systemGreenColor,
+		@"Terminal":   terminalColor,
+	};
+	NSColor* fallback = NSColor.selectedControlColor;
+	if(@available(macos 10.14, *))
+		fallback = NSColor.controlAccentColor;
+	return colors[identifier] ?: fallback;
 }
 
 // ====================
 // = Toolbar Delegate =
 // ====================
+
+- (NSImage*)settingsIconForIdentifier:(NSUserInterfaceItemIdentifier)identifier fallback:(NSImage*)fallback
+{
+	if(@available(macos 11.0, *))
+	{
+		NSDictionary<NSString*, NSString*>* symbols = @{
+			@"Appearance":      @"paintpalette",
+			@"Bundles":         @"shippingbox",
+			@"General":         @"gearshape",
+			@"Projects":        @"folder",
+			@"Variables":       @"list.bullet.rectangle",
+			@"Terminal":        @"terminal",
+		};
+		if(NSString* symbolName = symbols[identifier])
+		{
+			NSImage* image = [NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:identifier];
+			if(image)
+			{
+				NSImageSymbolConfiguration* configuration = [NSImageSymbolConfiguration configurationWithPointSize:22 weight:NSFontWeightRegular];
+				if(@available(macos 12.0, *))
+				{
+					NSColor* iconColor = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast ? NSColor.labelColor : [self settingsColorForIdentifier:identifier];
+					configuration = [configuration configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationWithHierarchicalColor:iconColor]];
+				}
+				return [image imageWithSymbolConfiguration:configuration];
+			}
+		}
+	}
+	return fallback;
+}
 
 - (NSToolbarItem*)toolbar:(NSToolbar*)toolbar itemForItemIdentifier:(NSToolbarItemIdentifier)itemIdentifier willBeInsertedIntoToolbar:(BOOL)flag
 {
@@ -183,7 +247,7 @@ static NSString* const kMASPreferencesSelectedViewKey = @"MASPreferences Selecte
 	{
 		res.label = viewController.title;
 		if([viewController respondsToSelector:@selector(toolbarItemImage)])
-			res.image = viewController.toolbarItemImage;
+			res.image = [self settingsIconForIdentifier:itemIdentifier fallback:viewController.toolbarItemImage];
 	}
 
 	return res;

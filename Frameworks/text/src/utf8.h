@@ -56,9 +56,14 @@ namespace utf8
 	}
 
 	template <typename _Iter>
-	struct iterator_t : public std::iterator<std::bidirectional_iterator_tag, uint32_t>
+	struct iterator_t
 	{
 		typedef iterator_t self;
+		using iterator_category = std::bidirectional_iterator_tag;
+		using value_type        = uint32_t;
+		using difference_type   = std::ptrdiff_t;
+		using pointer           = uint32_t*;
+		using reference         = uint32_t&;
 
 		iterator_t (_Iter const& base_iterator) : base_iterator(base_iterator) { }
 		iterator_t () { }
@@ -238,9 +243,14 @@ namespace utf8
 namespace diacritics
 {
 	template <typename _Iter>
-	struct iterator_t : public std::iterator<std::bidirectional_iterator_tag, uint32_t>
+	struct iterator_t
 	{
 		typedef iterator_t self;
+		using iterator_category = std::bidirectional_iterator_tag;
+		using value_type        = uint32_t;
+		using difference_type   = std::ptrdiff_t;
+		using pointer           = uint32_t*;
+		using reference         = uint32_t&;
 
 		iterator_t (utf8::iterator_t<_Iter> const& first, utf8::iterator_t<_Iter> const& last) : current(first), stop(last) { }
 

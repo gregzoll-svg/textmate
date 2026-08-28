@@ -23,7 +23,6 @@
 #import <Preferences/Keys.h>
 #import <Preferences/Preferences.h>
 #import <Preferences/TerminalPreferences.h>
-#import <SoftwareUpdate/SoftwareUpdate.h>
 #import <document/OakDocument.h>
 #import <document/OakDocumentController.h>
 #import <bundles/query.h>
@@ -92,6 +91,46 @@ BOOL HasDocumentWindow (NSArray* windows)
 @end
 
 @implementation AppController
+- (void)modernizeMenuImages:(NSMenu*)menu
+{
+	if(@available(macos 11.0, *))
+	{
+		NSDictionary<NSString*, NSString*>* symbols = @{
+			NSStringFromSelector(@selector(showPreferences:)):       @"gearshape",
+			NSStringFromSelector(@selector(newDocument:)):           @"doc.badge.plus",
+			NSStringFromSelector(@selector(newFileBrowser:)):        @"folder.badge.plus",
+			NSStringFromSelector(@selector(openDocument:)):          @"folder",
+			NSStringFromSelector(@selector(goToFile:)):               @"magnifyingglass",
+			NSStringFromSelector(@selector(saveDocument:)):          @"square.and.arrow.down",
+			NSStringFromSelector(@selector(printDocument:)):         @"printer",
+			NSStringFromSelector(@selector(undo:)):                  @"arrow.uturn.backward",
+			NSStringFromSelector(@selector(redo:)):                  @"arrow.uturn.forward",
+			NSStringFromSelector(@selector(cut:)):                   @"scissors",
+			NSStringFromSelector(@selector(copy:)):                  @"doc.on.doc",
+			NSStringFromSelector(@selector(paste:)):                 @"clipboard",
+			NSStringFromSelector(@selector(orderFrontFindPanel:)):   @"magnifyingglass",
+			NSStringFromSelector(@selector(showBundleItemChooser:)): @"command",
+			NSStringFromSelector(@selector(showBundleEditor:)):      @"shippingbox",
+			NSStringFromSelector(@selector(showHelp:)):              @"questionmark.circle",
+		};
+
+		for(NSMenuItem* item in menu.itemArray)
+		{
+			if(item.submenu)
+				[self modernizeMenuImages:item.submenu];
+			if(!item.action || item.image)
+				continue;
+			if(NSString* symbolName = symbols[NSStringFromSelector(item.action)])
+			{
+				NSImage* image = [NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:item.title];
+				image = [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:14 weight:NSFontWeightRegular]];
+				[image setTemplate:YES];
+				item.image = image;
+			}
+		}
+	}
+}
+
 - (NSMenu*)mainMenu
 {
 	MBMenu const items = {
@@ -99,10 +138,7 @@ BOOL HasDocumentWindow (NSArray* windows)
 			.submenu = {
 				{ @"About TextMate",        @selector(orderFrontAboutPanel:)               },
 				{ /* -------- */ },
-				{ @"Preferences…",          @selector(showPreferences:),            @","   },
-				{ @"Check for Update",      @selector(performSoftwareUpdateCheck:)         },
-				{ @"Check for Test Build",  @selector(performSoftwareUpdateCheck:),       .modifierFlags = NSEventModifierFlagCommand|NSEventModifierFlagOption, .alternate = YES },
-				{ /* -------- */ },
+				{ @"Settings…",             @selector(showPreferences:),            @","   },
 				{ @"Services",              .systemMenu = MBMenuTypeServices               },
 				{ /* -------- */ },
 				{ @"Hide TextMate",         @selector(hide:),                       @"h"   },
@@ -380,13 +416,6 @@ BOOL HasDocumentWindow (NSArray* windows)
 				{ @"Reload",           @selector(reload:)                         },
 			}
 		},
-		{ @"Bundles",
-			.submenuRef = &bundlesMenu, .submenu = {
-				{ @"Select Bundle Item…", @selector(showBundleItemChooser:), @"t", .modifierFlags = NSEventModifierFlagCommand|NSEventModifierFlagControl },
-				{ @"Edit Bundles…",       @selector(showBundleEditor:),      @"b", .modifierFlags = NSEventModifierFlagCommand|NSEventModifierFlagOption|NSEventModifierFlagControl },
-				{ /* -------- */ },
-			}
-		},
 		{ @"Window",
 			.systemMenu = MBMenuTypeWindows, .submenu = {
 				{ @"Minimize",               @selector(miniaturize:),           @"m" },
@@ -414,7 +443,7 @@ BOOL HasDocumentWindow (NSArray* windows)
 	};
 
 	NSMenu* menu = MBCreateMenu(items, [[OakMainMenu alloc] initWithTitle:@"AMainMenu"]);
-	bundlesMenu.delegate    = self;
+	[self modernizeMenuImages:menu];
 	themesMenu.delegate     = self;
 	spellingMenu.delegate   = self;
 	wrapColumnMenu.delegate = self;
@@ -486,15 +515,6 @@ BOOL HasDocumentWindow (NSArray* windows)
 {
 	if(NSMenu* menu = [self mainMenu])
 		NSApp.mainMenu = menu;
-
-	NSOperatingSystemVersion osVersion = NSProcessInfo.processInfo.operatingSystemVersion;
-	NSString* parms = [NSString stringWithFormat:@"v=%@&os=%ld.%ld.%ld", [[[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet], osVersion.majorVersion, osVersion.minorVersion, osVersion.patchVersion];
-
-	SoftwareUpdate.sharedInstance.channels = @{
-		kSoftwareUpdateChannelRelease:    [NSURL URLWithString:[NSString stringWithFormat:@"" REST_API "/releases/release?%@", parms]],
-		kSoftwareUpdateChannelPrerelease: [NSURL URLWithString:[NSString stringWithFormat:@"" REST_API "/releases/beta?%@", parms]],
-		kSoftwareUpdateChannelCanary:     [NSURL URLWithString:[NSString stringWithFormat:@"" REST_API "/releases/nightly?%@", parms]],
-	};
 
 	settings_t::set_default_settings_path([[[NSBundle mainBundle] pathForResource:@"Default" ofType:@"tmProperties"] fileSystemRepresentation]);
 	settings_t::set_global_settings_path(path::join(path::home(), "Library/Application Support/TextMate/Global.tmProperties"));
@@ -709,11 +729,6 @@ BOOL HasDocumentWindow (NSArray* windows)
 {
 	[goToLinePanel orderOut:self];
 	[NSApp sendAction:@selector(selectAndCenter:) to:nil from:[goToLineTextField stringValue]];
-}
-
-- (IBAction)performSoftwareUpdateCheck:(id)sender
-{
-	[SoftwareUpdate.sharedInstance checkForUpdate:self];
 }
 
 - (IBAction)showPreferences:(id)sender

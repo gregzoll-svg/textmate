@@ -1,5 +1,18 @@
 # TextMate
 
+This repository contains the modernized TextMate 3.10.2 fork. It preserves TextMate’s editor and bundle compatibility while updating its macOS interface, settings workflow, accessibility, and legacy implementation details.
+
+Notable changes include:
+
+- macOS-style Settings with dedicated Appearance and Bundles panes;
+- theme previews, descriptions, installation, and explicit Apply confirmation;
+- bundle discovery, installation, persistence, and editing from Settings;
+- a compact two-pane Bundle Editor with modern spacing and resizing;
+- removal of the abandoned application self-update workflow; and
+- updated AppKit layouts and deprecated C++/macOS implementation paths.
+
+See [CHANGELOG.md](CHANGELOG.md) for the release summary and [changes.md](changes.md) for the detailed implementation record.
+
 ## Download
 
 You can [download TextMate from here](https://macromates.com/download).
@@ -42,7 +55,7 @@ sudo port install boost capnproto multimarkdown ninja ragel sparsehash
 After installing dependencies, make sure you have a full checkout (including submodules) and then run `./configure` followed by `ninja`, for example:
 
 ```sh
-git clone --recursive https://github.com/textmate/textmate.git
+git clone --recursive https://github.com/gregzoll-svg/textmate.git
 cd textmate
 ./configure && ninja TextMate/run
 ```

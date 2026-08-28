@@ -14,7 +14,7 @@
 @implementation FilesPreferences
 - (id)init
 {
-	if(self = [super initWithNibName:nil label:@"Files" image:[NSImage imageNamed:NSImageNameMultipleDocuments]])
+	if(self = [super initWithNibName:nil label:@"General" image:[NSImage imageNamed:NSImageNamePreferencesGeneral]])
 	{
 		[OakStringListTransformer createTransformerWithName:@"OakLineEndingsSettingsTransformer" andObjectsArray:@[ @"\\n", @"\\r", @"\\r\\n" ]];
 
@@ -44,9 +44,9 @@
 
 - (void)loadView
 {
-	NSButton* restoreDocumentsCheckBox       = OakCreateCheckBox(@"Open documents from last session");
-	NSButton* createAtStartupCheckBox        = OakCreateCheckBox(@"Create one at startup");
-	NSButton* createOnActivationCheckBox     = OakCreateCheckBox(@"Create one when re-activated");
+	NSButton* restoreDocumentsCheckBox       = OakCreateCheckBox(@"Open documents from the last session");
+	NSButton* createAtStartupCheckBox        = OakCreateCheckBox(@"Create a new document at startup");
+	NSButton* createOnActivationCheckBox     = OakCreateCheckBox(@"Create a new document when reactivated");
 	NSPopUpButton* newDocumentTypesPopUp     = OakCreatePopUpButton();
 	NSPopUpButton* unknownDocumentTypesPopUp = OakCreatePopUpButton();
 	OakEncodingPopUpButton* encodingPopUp    = [[OakEncodingPopUpButton alloc] init];
@@ -61,7 +61,7 @@
 
 	NSFont* smallFont = [NSFont messageFontOfSize:[NSFont systemFontSizeForControlSize:NSControlSizeSmall]];
 	NSGridView* gridView = [NSGridView gridViewWithViews:@[
-		@[ OakCreateLabel(@"At startup:"),             restoreDocumentsCheckBox   ],
+		@[ OakCreateLabel(@"On startup:"),             restoreDocumentsCheckBox   ],
 		@[ NSGridCell.emptyContentView,                OakCreateLabel(@"Hold shift (⇧) to bypass", smallFont) ],
 		@[ OakCreateLabel(@"With no open documents:"), createAtStartupCheckBox    ],
 		@[ NSGridCell.emptyContentView,                createOnActivationCheckBox ],
@@ -82,7 +82,7 @@
 	for(NSView* popUpButton in @[ unknownDocumentTypesPopUp, encodingPopUp, lineEndingsPopUp ])
 		[popUpButton.widthAnchor constraintEqualToAnchor:newDocumentTypesPopUp.widthAnchor].active = YES;
 
-	self.view = OakSetupGridViewWithSeparators(gridView, { 4 });
+	self.view = OakSetupGridViewWithSeparators(gridView);
 
 	[restoreDocumentsCheckBox   bind:NSValueBinding       toObject:self withKeyPath:@"disableSessionRestore"         options:@{ NSValueTransformerNameBindingOption: NSNegateBooleanTransformerName }];
 	[createAtStartupCheckBox    bind:NSValueBinding       toObject:self withKeyPath:@"disableDocumentAtStartup"      options:@{ NSValueTransformerNameBindingOption: NSNegateBooleanTransformerName }];

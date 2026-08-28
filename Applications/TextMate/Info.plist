@@ -5,9 +5,9 @@
 	<key>CFBundleName</key>
 	<string>${TARGET_NAME}</string>
 	<key>CFBundleShortVersionString</key>
-	<string>${APP_VERSION}</string>
+	<string>3.10.2</string>
 	<key>CFBundleVersion</key>
-	<string>9800</string>
+	<string>3.10.2</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.macromates.${TARGET_NAME}</string>
 	<key>CFBundleDevelopmentRegion</key>

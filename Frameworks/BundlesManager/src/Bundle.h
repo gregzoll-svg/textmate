@@ -28,6 +28,7 @@
 // Generated
 @property (nonatomic, readonly)                        BOOL hasUpdate;
 @property (nonatomic, getter = isCompatible, readonly) BOOL compatible; // Works with current version of TextMate
+@property (nonatomic, readonly) NSString* textSummary; // Plain-text form of summary for Settings and accessibility
 @end
 
 @interface BundleGrammar : NSObject

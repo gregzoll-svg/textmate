@@ -187,15 +187,23 @@ static be::entry_ptr parent_for_column (NSBrowser* aBrowser, NSInteger aColumn, 
 		self.window = [NSWindow windowWithContentViewController:self.windowSplitViewController];
 		self.window.delegate = self;
 
-		NSRect r = self.window.screen.visibleFrame;
-		[self.window setFrame:NSInsetRect(r, MAX(0, round((NSWidth(r)-1200)/2)), MAX(0, round((NSHeight(r)-700)/2))) display:NO];
-		self.windowFrameAutosaveName = @"Bundle Editor";
+		NSRect visibleFrame = self.window.screen.visibleFrame;
+		NSSize windowSize = NSMakeSize(MIN(1000, NSWidth(visibleFrame) - 80), MIN(680, NSHeight(visibleFrame) - 80));
+		NSRect windowFrame = NSMakeRect(
+			round(NSMidX(visibleFrame) - windowSize.width / 2),
+			round(NSMidY(visibleFrame) - windowSize.height / 2),
+			windowSize.width,
+			windowSize.height
+		);
+		self.window.minSize = NSMakeSize(940, 520);
+		[self.window setFrame:windowFrame display:NO];
+		self.windowFrameAutosaveName = @"Bundle Editor Compact";
 
-		[self.splitViewController.splitView setPosition:round(NSHeight(self.splitViewController.splitView.frame) / 3) ofDividerAtIndex:0];
-		self.splitViewController.splitView.autosaveName = @"Bundle Editor";
+		[self.splitViewController.splitView setPosition:MAX(146, round(NSHeight(self.splitViewController.splitView.frame) / 4)) ofDividerAtIndex:0];
+		self.splitViewController.splitView.autosaveName = @"Bundle Editor Content";
 
-		[self.windowSplitViewController.splitView setPosition:NSWidth(self.windowSplitViewController.splitView.frame) - _minPropertiesViewWidth ofDividerAtIndex:0];
-		self.windowSplitViewController.splitView.autosaveName = @"Bundle Editor Properties";
+		[self.windowSplitViewController.splitView setPosition:MAX(460, round(NSWidth(self.windowSplitViewController.splitView.frame) * 0.46)) ofDividerAtIndex:0];
+		self.windowSplitViewController.splitView.autosaveName = @"Bundle Editor Browser Three Columns";
 
 		bundles = be::bundle_entries();
 		[browser loadColumnZero];
@@ -229,10 +237,10 @@ static be::entry_ptr parent_for_column (NSBrowser* aBrowser, NSInteger aColumn, 
 
 		browser.titled                = NO;
 		browser.autohidesScroller     = YES;
-		browser.hasHorizontalScroller = YES;
-		browser.columnResizingType    = NSBrowserUserColumnResizing;
+		browser.hasHorizontalScroller = NO;
+		browser.columnResizingType    = NSBrowserAutoColumnResizing;
 		browser.defaultColumnWidth    = 180;
-		browser.columnsAutosaveName   = @"OakBundleEditorBrowserColumnWidths";
+		browser.maxVisibleColumns     = 3;
 		browser.delegate              = self;
 		browser.target                = self;
 		browser.action                = @selector(browserSelectionDidChange:);
@@ -246,9 +254,19 @@ static be::entry_ptr parent_for_column (NSBrowser* aBrowser, NSInteger aColumn, 
 	{
 		documentView = [[OakDocumentView alloc] initWithFrame:NSZeroRect];
 		documentView.textView.delegate = self;
+		documentView.translatesAutoresizingMaskIntoConstraints = NO;
+
+		NSView* containerView = [[NSView alloc] initWithFrame:NSZeroRect];
+		[containerView addSubview:documentView];
+		[NSLayoutConstraint activateConstraints:@[
+			[documentView.leadingAnchor constraintEqualToAnchor:containerView.leadingAnchor],
+			[documentView.topAnchor constraintEqualToAnchor:containerView.topAnchor],
+			[documentView.bottomAnchor constraintEqualToAnchor:containerView.bottomAnchor],
+			[documentView.trailingAnchor constraintEqualToAnchor:containerView.trailingAnchor constant:-16],
+		]];
 
 		_documentViewController = [[NSViewController alloc] initWithNibName:nil bundle:nil];
-		_documentViewController.view = documentView;
+		_documentViewController.view = containerView;
 	}
 	return _documentViewController;
 }
@@ -261,11 +279,12 @@ static be::entry_ptr parent_for_column (NSBrowser* aBrowser, NSInteger aColumn, 
 		_splitViewController.splitView.vertical = NO;
 		_splitViewController.splitView.dividerStyle = NSSplitViewDividerStylePaneSplitter;
 
-		[_splitViewController addSplitViewItem:[NSSplitViewItem splitViewItemWithViewController:self.browserViewController]];
+		[_splitViewController addSplitViewItem:[NSSplitViewItem splitViewItemWithViewController:_propertiesViewController]];
 		[_splitViewController addSplitViewItem:[NSSplitViewItem splitViewItemWithViewController:self.documentViewController]];
 
-		_splitViewController.splitViewItems[0].minimumThickness = 50;
-		_splitViewController.splitViewItems[0].canCollapse      = YES;
+		_splitViewController.splitViewItems[0].minimumThickness = 0;
+		_splitViewController.splitViewItems[0].holdingPriority  = NSLayoutPriorityDefaultHigh;
+		_splitViewController.splitViewItems[1].minimumThickness = 160;
 	}
 	return _splitViewController;
 }
@@ -305,10 +324,13 @@ static be::entry_ptr parent_for_column (NSBrowser* aBrowser, NSInteger aColumn, 
 		_windowSplitViewController = [[NSSplitViewController alloc] init];
 		_windowSplitViewController.splitView.vertical = YES;
 
+		[_windowSplitViewController addSplitViewItem:[NSSplitViewItem splitViewItemWithViewController:self.browserViewController]];
 		[_windowSplitViewController addSplitViewItem:[NSSplitViewItem splitViewItemWithViewController:self.splitViewController]];
-		[_windowSplitViewController addSplitViewItem:[NSSplitViewItem splitViewItemWithViewController:_propertiesViewController]];
 
-		_windowSplitViewController.splitViewItems[0].holdingPriority = NSLayoutPriorityDefaultLow - 1;
+		_windowSplitViewController.splitViewItems[0].minimumThickness = 420;
+		_windowSplitViewController.splitViewItems[0].maximumThickness = 600;
+		_windowSplitViewController.splitViewItems[0].holdingPriority  = NSLayoutPriorityDefaultHigh;
+		_windowSplitViewController.splitViewItems[1].minimumThickness = _minPropertiesViewWidth;
 	}
 	return _windowSplitViewController;
 }
@@ -969,6 +991,7 @@ static NSMutableDictionary* DictionaryForPropertyList (plist::dictionary_t const
 
 	NSView* contentView = _propertiesViewController.view;
 	CGFloat maxY = NSHeight(contentView.frame);
+	CGFloat const horizontalPadding = 16;
 
 	if(info.kind != bundles::kItemTypeBundle)
 	{
@@ -978,7 +1001,7 @@ static NSMutableDictionary* DictionaryForPropertyList (plist::dictionary_t const
 		NSView* propertiesView = [_sharedPropertiesViewController view];
 		maxY -= NSHeight(propertiesView.frame);
 		CGFloat indent = _maxLabelWidth - _sharedPropertiesViewController.labelWidth;
-		[propertiesView setFrame:NSMakeRect(indent, maxY, NSWidth(contentView.frame) - indent, NSHeight(propertiesView.frame))];
+		[propertiesView setFrame:NSMakeRect(indent + horizontalPadding, maxY, NSWidth(contentView.frame) - indent - 2 * horizontalPadding, NSHeight(propertiesView.frame))];
 		[contentView addSubview:propertiesView];
 	}
 
@@ -990,7 +1013,7 @@ static NSMutableDictionary* DictionaryForPropertyList (plist::dictionary_t const
 		NSView* extraView = [_extraPropertiesViewController view];
 		maxY -= NSHeight(extraView.frame);
 		CGFloat indent = _maxLabelWidth - _extraPropertiesViewController.labelWidth;
-		[extraView setFrame:NSMakeRect(indent, maxY, NSWidth(contentView.frame) - indent, NSHeight(extraView.frame))];
+		[extraView setFrame:NSMakeRect(indent + horizontalPadding, maxY, NSWidth(contentView.frame) - indent - 2 * horizontalPadding, NSHeight(extraView.frame))];
 		[contentView addSubview:extraView];
 	}
 

@@ -1,6 +1,5 @@
 @interface AppController : NSObject <NSMenuDelegate>
 {
-	NSMenu* bundlesMenu;
 	NSMenu* themesMenu;
 	NSMenu* spellingMenu;
 	NSMenu* wrapColumnMenu;
@@ -24,7 +23,6 @@
 
 - (IBAction)showBundleItemChooser:(id)sender;
 
-- (IBAction)performSoftwareUpdateCheck:(id)sender;
 - (IBAction)showPreferences:(id)sender;
 - (IBAction)showBundleEditor:(id)sender;
 

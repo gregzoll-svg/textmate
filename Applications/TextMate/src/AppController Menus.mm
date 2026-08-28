@@ -12,7 +12,6 @@
 #import <OakFoundation/NSString Additions.h>
 #import <OakTextView/OakTextView.h>
 #import <oak/debug.h>
-#import <BundleMenu/BundleMenu.h>
 #import <theme/theme.h>
 #import <settings/settings.h>
 
@@ -33,33 +32,6 @@ static NSString* NameForLocaleIdentifier (NSString* languageCode)
 - (BOOL)menuHasKeyEquivalent:(NSMenu*)aMenu forEvent:(NSEvent*)theEvent target:(id*)aTarget action:(SEL*)anAction
 {
 	return NO;
-}
-
-- (void)bundlesMenuNeedsUpdate:(NSMenu*)aMenu
-{
-	for(NSInteger i = aMenu.numberOfItems; i--; )
-	{
-		if([[aMenu itemAtIndex:i] isSeparatorItem])
-			break;
-		[aMenu removeItemAtIndex:i];
-	}
-
-	std::multimap<std::string, bundles::item_ptr, text::less_t> ordered;
-	for(auto const& item : bundles::query(bundles::kFieldAny, NULL_STR, scope::wildcard, bundles::kItemTypeBundle))
-		ordered.emplace(item->name(), item);
-
-	for(auto const& pair : ordered)
-	{
-		if(pair.second->menu().empty())
-			continue;
-
-		NSMenuItem* menuItem = [aMenu addItemWithTitle:[NSString stringWithCxxString:pair.first] action:NULL keyEquivalent:@""];
-		menuItem.submenu = [[NSMenu alloc] initWithTitle:[NSString stringWithCxxString:pair.second->uuid()]];
-		menuItem.submenu.delegate = BundleMenuDelegate.sharedInstance;
-	}
-
-	if(ordered.empty())
-		[aMenu addItemWithTitle:@"No Bundles Loaded" action:@selector(nop:) keyEquivalent:@""];
 }
 
 + (void)initialize
@@ -253,9 +225,7 @@ static NSString* NameForLocaleIdentifier (NSString* languageCode)
 
 - (void)menuNeedsUpdate:(NSMenu*)aMenu
 {
-	if(aMenu == bundlesMenu)
-		[self bundlesMenuNeedsUpdate:aMenu];
-	else if(aMenu == themesMenu)
+	if(aMenu == themesMenu)
 		[self themesMenuNeedsUpdate:aMenu];
 	else if(aMenu == spellingMenu)
 		[self spellingMenuNeedsUpdate:aMenu];
